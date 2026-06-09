@@ -3,8 +3,8 @@
 // Imports.
 import {getShader} from './libs/prepShader.js';
 import {initShaders} from './libs/cuon-utils.js';
-import * as  dat from './libs/dat.gui.module.js';
-import {glMatrix, vec3, vec4, quat, mat4} from './libs/dist/esm/index.js';
+import * as  dat from 'https://cdn.jsdelivr.net/npm/dat.gui@0.7.9/build/dat.gui.module.js';
+import {glMatrix, vec3, vec4, mat4, quat} from 'https://cdn.jsdelivr.net/npm/gl-matrix@3.4.4/+esm';
 import {EventUtil} from './libs/EventUtil.js';
 
 async function main() {
@@ -33,8 +33,6 @@ async function main() {
     const viewport = [0, 0, canvas.width, canvas.height];
     gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 	
-	Camera.aspect = canvas.width / canvas.height;
-
 	const gui = new dat.GUI();
 	
 	const guiCtrPointsParams = gui.addFolder('Control point parameters');
@@ -80,10 +78,6 @@ async function main() {
 	guiCountSplinePoints.add(Data.controlsParameters, 'M', 2, 50, 1).onChange(function (e) { Data.calculateAndDraw(); });
 	guiSplineParams.add(Data.controlsParameters, 'paramCoords', ["uniform", "chordal", "centripetal"]).onChange(function (e) { Data.calculateAndDraw(); });
 	guiSplineParams.add(Data.controlsParameters, 'visualize', ["points", "lines", "surface"]).onChange(function (e) { Data.setVertexBuffersAndDraw(); });
-    guiSplineParams.add(Data.controlsParameters, 'showTangents1').onChange(function (e) { Data.setVertexBuffersAndDraw(); });
-    guiSplineParams.add(Data.controlsParameters, 'tangents1Length', -5, 5).onChange(function (e) { Data.calculateAndDraw(); });
-    guiSplineParams.add(Data.controlsParameters, 'showTangents2').onChange(function (e) { Data.setVertexBuffersAndDraw(); });
-    guiSplineParams.add(Data.controlsParameters, 'tangents2Length', -5, 5).onChange(function (e) { Data.calculateAndDraw(); });
 	guiSplineParams.add(Data.controlsParameters, 'showNormals').onChange(function (e) { Data.setVertexBuffersAndDraw(); });
 	guiSplineParams.add(Data.controlsParameters, 'normalsLength', -5, 5).onChange(function (e) { Data.calculateAndDraw(); });
 
@@ -99,7 +93,7 @@ async function main() {
     Data.generateControlPoints();
 }
 
-function project(obj, mvpMatrix, viewport) {
+function project(obj, mvpMatrix, viewport) { //осуществляет проецирование из мировых коорд в пространство экранных коорд
     const win = vec4.transformMat4(vec4.create(), obj, mvpMatrix);
 
     if (win[3] == 0.0)
@@ -109,7 +103,7 @@ function project(obj, mvpMatrix, viewport) {
     win[1] /= win[3];
     win[2] /= win[3];
 
-    win[0] = win[0] * 0.5 + 0.5;
+    win[0] = win[0] * 0.5 + 0.5; //экранные координаты
     win[1] = win[1] * 0.5 + 0.5;
     win[2] = win[2] * 0.5 + 0.5;
 
@@ -119,7 +113,7 @@ function project(obj, mvpMatrix, viewport) {
     return win;
 }
 
-function unproject(win, modelView, projection, viewport) {
+function unproject(win, modelView, projection, viewport) { //
 
     const invertMV = mat4.invert(mat4.create(), modelView);
     const invertP = mat4.invert(mat4.create(), projection);
@@ -152,18 +146,20 @@ class Point {
         this.x = x;
         this.y = y;
         this.z = z;
+        this.u = 0;
+        this.v = 0;
         this.transformMatrix = mat4.create();
-        this.winx = 0.0;
+        this.winx = 0.0; //экранные координаты
         this.winz = 0.0;
         this.winy = 0.0;
     }
     setRect() {
-        this.left = this.winx - 10;
-        this.right = this.winx + 10;
-        this.bottom = this.winy - 10;
-        this.up = this.winy + 10;
+        this.left = this.winx - 5;
+        this.right = this.winx + 5;
+        this.bottom = this.winy - 5;
+        this.up = this.winy + 5;
     }
-    calculateWindowCoordinates(mvpMatrix, viewport) {
+    calculateWindowCoordinates(mvpMatrix, viewport) { //рассчитывает экранные координаты
         const worldCoord = vec4.fromValues(this.x, this.y, this.z, 1.0);
 
         //------------Get window coordinates of point-----------
@@ -202,8 +198,7 @@ const Camera = {
     d_near: 0.0,
     d_far: 0.0,
 	eye: vec4.create(),
-	aspect: 1.0,
-	initValues: function () {
+	initValues: function (angle) {
 		const D = this.d + this.d0;
 		
 		this.eye = vec4.fromValues(0.0, 0.0, D, 0.0);
@@ -222,6 +217,7 @@ const Camera = {
 		mat4.fromRotation(rotMat, angle, this.up);
 		vec4.transformMat4(resEye, this.eye, rotMat);
 		this.eye = resEye;
+		//console.log("  angle = ", angle*180/Math.PI);
 	},
 	rotateVertical: function (angle) {
 		let rotMat = mat4.create();
@@ -240,6 +236,8 @@ const Camera = {
         this.Vy = resUp[1];
         this.Vz = resUp[2];
 		this.up = resUp;
+		//console.log("  angle = ", angle*180/Math.PI);
+		
 	},
     normalizeAngle: function (angle) {
         let lAngle = angle;
@@ -257,15 +255,18 @@ const Camera = {
 		this.initValues();
 		this.rotateVertical(transform_y);
 		this.rotateHorizontal(transform_x);
+		//console.log("x0 = ", this.x0, "  y0 = ", this.y0, "  z0 = ", this.z0);
+		//console.log("x_ref = ", this.x_ref, "  y_ref = ", this.y_ref, "  z_ref = ", this.z_ref);
+		//console.log("Vx = ", this.Vx, "  Vy = ", this.Vy, "  Vz = ", this.Vz);
 
         return mat4.lookAt(mat4.create(), 
             this.eye, 
             this.ref, 
             this.up);
     },
-    getProjMatrix: function() {
-        return mat4.ortho(mat4.create(), 
-            this.xw_min*this.aspect, this.xw_max*this.aspect, this.yw_min, this.yw_max, this.d_near, this.d_far);
+    getProjMatrix: function () {
+        return mat4.ortho(mat4.create(),
+            this.xw_min, this.xw_max, this.yw_min, this.yw_max, this.d_near, this.d_far);
     },
     getAxesPoints: function () {
     		return [0.5 * this.xw_min, 0, 0,
@@ -288,11 +289,7 @@ const Data = {
     pointsSpline: [],
     indicesSplineLines: [],
     indicesSplineSurface: [],
-	indicesTangent1VectorTip: [],
-	indicesTangent2VectorTip: [],
     indicesNormalVectorTip: [],
-    tangents1Spline: [],
-    tangents2Spline: [],
     normalsSpline: [],
     countAttribData: 3 + 1 + 16, //x,y,z,sel
     verticesAxes: {},
@@ -300,10 +297,6 @@ const Data = {
     verticesSpline: {},
     verticesNormalVector: {},
 	verticesNormalVectorTip: {},
-    verticesTangent1Vector: {},
-	verticesTangent1VectorTip: {},
-    verticesTangent2Vector: {},
-	verticesTangent2VectorTip: {},
     FSIZE: 0,
     ISIZE: 0,
     gl: null,
@@ -371,12 +364,8 @@ const Data = {
 		N: 8,
 		M: 8,
 		showNormals: false,
-	    normalsLength: 1,
-        showTangents1: false,
-	    tangents1Length: 1,
-        showTangents2: false,
-	    tangents2Length: 1
-},
+        normalsLength: 1
+	},
     init: function (gl, viewport) {
         this.gl = gl;
         
@@ -438,49 +427,13 @@ const Data = {
 		
 		this.vertexBufferNormalVectorTip = this.gl.createBuffer();
         if (!this.vertexBufferNormalVectorTip) {
-            console.log('Failed to create the buffer object for normal vector tips');
+            console.log('Failed to create the buffer object for vector 10 tips');
             return -1;
         }
 
         this.indexBufferNormalVectorTip = this.gl.createBuffer();
         if (!this.indexBufferNormalVectorTip) {
             console.log('Failed to create the index object for normal vector tips');
-            return -1;
-        }
-
-        this.vertexBufferTangent1Vector = this.gl.createBuffer();
-		if (!this.vertexBufferTangent1Vector) {
-			console.log('Failed to create the buffer object for tangent1 vector');
-			return -1;
-        }
-		
-		this.vertexBufferTangent1VectorTip = this.gl.createBuffer();
-        if (!this.vertexBufferTangent1VectorTip) {
-            console.log('Failed to create the buffer object for tangent1 vector tips');
-            return -1;
-        }
-
-        this.indexBufferTangent1VectorTip = this.gl.createBuffer();
-        if (!this.indexBufferTangent1VectorTip) {
-            console.log('Failed to create the index object for tangent1 vector tips');
-            return -1;
-        }
-
-        this.vertexBufferTangent2Vector = this.gl.createBuffer();
-		if (!this.vertexBufferTangent2Vector) {
-			console.log('Failed to create the buffer object for tangent2 vector');
-			return -1;
-        }
-		
-		this.vertexBufferTangent2VectorTip = this.gl.createBuffer();
-        if (!this.vertexBufferTangent2VectorTip) {
-            console.log('Failed to create the buffer object for tangent2 vector tips');
-            return -1;
-        }
-
-        this.indexBufferTangent2VectorTip = this.gl.createBuffer();
-        if (!this.indexBufferTangent2VectorTip) {
-            console.log('Failed to create the index object for tangent2 vector tips');
             return -1;
         }
 
@@ -630,7 +583,7 @@ const Data = {
 
         this.resetCamera(false);
     },
-    generateControlPoints: function () {
+    generateControlPoints: function () { //массив генерации контрольных точек
 		const Xmin = this.controlsParameters.Xmin,
 			  Xmax = this.controlsParameters.Xmax, 
 			  Ymin = this.controlsParameters.Ymin, 
@@ -698,14 +651,6 @@ const Data = {
 		count = n * m * countParametersOneTip;
 		
 		switch (orient) {
-            case "tangents1":
-                this.verticesTangent1VectorTip = new Float32Array(count);
-                verticesVectorTipCtr = this.verticesTangent1VectorTip;
-                break;
-            case "tangents2":
-                this.verticesTangent2VectorTip = new Float32Array(count);
-                verticesVectorTipCtr = this.verticesTangent2VectorTip;
-                break;
             case "normals":
                 this.verticesNormalVectorTip = new Float32Array(count);
                 verticesVectorTipCtr = this.verticesNormalVectorTip;
@@ -727,6 +672,8 @@ const Data = {
 						x = r * Math.cos(phi);
 						y = r * Math.sin(phi);
 						z = height / (this.nLatitudes - 1) * i - height;
+
+						//console.log("p = ", p, "  q = ", q, "  i = ", i, "  j = ", j, "  x = ", x, "  y = ", y, "  z = ", z);
 
                         verticesVectorTipCtr[k++] = x;
                         verticesVectorTipCtr[k++] = y;
@@ -761,14 +708,6 @@ const Data = {
         m_countTipIndices = n * m * countIndicesOneTip;
         
 		switch (orient) {
-            case "tangents1":
-                this.indicesTangent1VectorTip = new Uint16Array(m_countTipIndices);
-                indicesVectorCtr = this.indicesTangent1VectorTip;
-                break;
-            case "tangents2":
-                this.indicesTangent2VectorTip = new Uint16Array(m_countTipIndices);
-                indicesVectorCtr = this.indicesTangent2VectorTip;
-                break;
             case "normals":
                 this.indicesNormalVectorTip = new Uint16Array(m_countTipIndices);
                 indicesVectorCtr = this.indicesNormalVectorTip;
@@ -807,7 +746,7 @@ const Data = {
 					}
 			}
     },
-	setVector: function (orient, x1, y1, z1, x2, y2, z2, i, j) {
+	setVector: function (x1, y1, z1, x2, y2, z2, i, j) {
         let pt;
         let ptm;
 
@@ -815,17 +754,7 @@ const Data = {
 
         const number = i * this.controlsParameters.M + j;
 		
-        switch (orient) {
-            case "tangents1":
-                verticesVectorTip = this.verticesTangent1VectorTip;
-                break;
-            case "tangents2":
-                verticesVectorTip = this.verticesTangent2VectorTip;
-                break;
-            case "normals":
-                verticesVectorTip = this.verticesNormalVectorTip;
-                break;
-        }
+		verticesVectorTip = this.verticesNormalVectorTip;
 
         const vec = vec3.normalize(vec3.create(), vec3.fromValues(x2 - x1, y2 - y1, z2 - z1));
         const q = quat.rotationTo(quat.create(), [0.0, 0.0, 1.0], vec);
@@ -1043,9 +972,9 @@ const Data = {
         const axes_scale = 0.1;
         const half_axes_scale_length = 1.5 * (this.verticesAxes[17] - this.verticesAxes[14]) * axes_scale / 2;
         const scaleMatrix = mat4.fromScaling(mat4.create(), [axes_scale, axes_scale, axes_scale]);
-        translateMatrix = mat4.fromTranslation(mat4.create(), vec3.fromValues(this.verticesAxes[3]*Camera.aspect - half_axes_scale_length, //x_max - half_axes_scale_length
-																				-this.verticesAxes[10] + half_axes_scale_length, //-y_max + half_axes_scale_length 
-																				this.verticesAxes[17] - half_axes_scale_length)); //z_max - half_axes_scale_length 
+        translateMatrix = mat4.fromTranslation(mat4.create(), vec3.fromValues(this.verticesAxes[3] - half_axes_scale_length, //x_max - half_axes_scale_length
+        																																			-this.verticesAxes[10] + half_axes_scale_length, //-y_max + half_axes_scale_length 
+        																																			this.verticesAxes[17] - half_axes_scale_length)); //z_max - half_axes_scale_length 
 		    transformMatrix = mat4.mul(mat4.create(), scaleMatrix, this.world);
 		    transformMatrix = mat4.mul(mat4.create(), this.cam, transformMatrix);
 		    transformMatrix = mat4.mul(mat4.create(), translateMatrix, transformMatrix);
@@ -1207,122 +1136,17 @@ const Data = {
                 this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, this.indicesSplineSurface, this.gl.DYNAMIC_DRAW);
 
                 this.gl.uniform1f(this.u_drawPolygon, true);
-                // this.gl.depthMask(false);
-                // this.gl.enable(this.gl.BLEND);
-                // this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
+                this.gl.depthMask(false);
+                this.gl.enable(this.gl.BLEND);
+                this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
                 this.gl.uniform4f(this.u_color, 0.5075, 0.5075, 0.5075, 1.0);
                 this.gl.drawElements(this.gl.TRIANGLES, 6 * (N - 1) * (M - 1), this.gl.UNSIGNED_SHORT, 0);
-                // this.gl.disable(this.gl.BLEND);
-                // this.gl.depthMask(true);
+                this.gl.disable(this.gl.BLEND);
+                this.gl.depthMask(true);
 				break;
-            }
-
-			if (this.controlsParameters.showTangents1) {
-                this.gl.uniform1f(this.u_useTransformMatrix, false);
-				// Bind the buffer object to target
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBufferTangent1Vector);
-				// Write date into the buffer object
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, this.verticesTangent1Vector, this.gl.DYNAMIC_DRAW);
-				this.gl.uniform4f(this.u_color, 0.0, 0.0, 0.0, 1.0);
-				// Assign the buffer object to a_Position variable
-				this.gl.vertexAttribPointer(this.a_Position, 3, this.gl.FLOAT, false, 0, 0);
-				// Enable the assignment to a_Position variable
-				this.gl.enableVertexAttribArray(this.a_Position);
-        // Disable the assignment to a_select variable
-				this.gl.disableVertexAttribArray(this.a_select);
-				// Disable the assignment to a_normal variable
-				this.gl.disableVertexAttribArray(this.a_normal);
-				this.gl.drawArrays(this.gl.LINES, 0, 2 * N * M);
-			
-				this.gl.uniform1f(this.u_useTransformMatrix, true);
-				const countIndicesOneTip = (this.nLatitudes - 1) * this.nLongitudes * 2 * 3;
-
-				// Bind the buffer object to target
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBufferTangent1VectorTip);
-				// Write date into the buffer object
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, this.verticesTangent1VectorTip, this.gl.DYNAMIC_DRAW);
-				this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, this.indexBufferTangent1VectorTip);
-				this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, this.indicesTangent1VectorTip, this.gl.DYNAMIC_DRAW);
-
-				// Assign the buffer object to a_Position variable
-				this.gl.vertexAttribPointer(this.a_Position, 3, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, 0);
-				// Enable the assignment to a_Position variable
-				this.gl.enableVertexAttribArray(this.a_Position);
-        // Disable the assignment to a_select variable
-				this.gl.disableVertexAttribArray(this.a_select);
-				// Disable the assignment to a_normal variable
-				this.gl.disableVertexAttribArray(this.a_normal);
-				// Assign the buffer object to a_transformMatrix variable
-				this.gl.vertexAttribPointer(this.a_transformMatrix, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * 4);
-				this.gl.vertexAttribPointer(this.a_transformMatrix + 1, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * (4 + 4));
-				this.gl.vertexAttribPointer(this.a_transformMatrix + 2, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * (8 + 4));
-				this.gl.vertexAttribPointer(this.a_transformMatrix + 3, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * (12 + 4));
-
-				// Enable the assignment to a_transformMatrix variable
-				this.gl.enableVertexAttribArray(this.a_transformMatrix);
-				this.gl.enableVertexAttribArray(this.a_transformMatrix + 1);
-				this.gl.enableVertexAttribArray(this.a_transformMatrix + 2);
-				this.gl.enableVertexAttribArray(this.a_transformMatrix + 3);
-
-				this.gl.uniform4f(this.u_color, 0.0, 0.0, 0.0, 1.0);
-
-				this.gl.drawElements(this.gl.TRIANGLES, N * M * countIndicesOneTip, this.gl.UNSIGNED_SHORT, 0);
-			}
-
-			if (this.controlsParameters.showTangents2) {
-                this.gl.uniform1f(this.u_useTransformMatrix, false);
-				// Bind the buffer object to target
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBufferTangent2Vector);
-				// Write date into the buffer object
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, this.verticesTangent2Vector, this.gl.DYNAMIC_DRAW);
-				this.gl.uniform4f(this.u_color, 0.0, 0.0, 0.0, 1.0);
-				// Assign the buffer object to a_Position variable
-				this.gl.vertexAttribPointer(this.a_Position, 3, this.gl.FLOAT, false, 0, 0);
-				// Enable the assignment to a_Position variable
-				this.gl.enableVertexAttribArray(this.a_Position);
-        // Disable the assignment to a_select variable
-				this.gl.disableVertexAttribArray(this.a_select);
-				// Disable the assignment to a_normal variable
-				this.gl.disableVertexAttribArray(this.a_normal);
-				this.gl.drawArrays(this.gl.LINES, 0, 2 * N * M);
-			
-				this.gl.uniform1f(this.u_useTransformMatrix, true);
-				const countIndicesOneTip = (this.nLatitudes - 1) * this.nLongitudes * 2 * 3;
-
-				// Bind the buffer object to target
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBufferTangent2VectorTip);
-				// Write date into the buffer object
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, this.verticesTangent2VectorTip, this.gl.DYNAMIC_DRAW);
-				this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, this.indexBufferTangent2VectorTip);
-				this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, this.indicesTangent2VectorTip, this.gl.DYNAMIC_DRAW);
-
-				// Assign the buffer object to a_Position variable
-				this.gl.vertexAttribPointer(this.a_Position, 3, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, 0);
-				// Enable the assignment to a_Position variable
-				this.gl.enableVertexAttribArray(this.a_Position);
-        // Disable the assignment to a_select variable
-				this.gl.disableVertexAttribArray(this.a_select);
-				// Disable the assignment to a_normal variable
-				this.gl.disableVertexAttribArray(this.a_normal);
-				// Assign the buffer object to a_transformMatrix variable
-				this.gl.vertexAttribPointer(this.a_transformMatrix, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * 4);
-				this.gl.vertexAttribPointer(this.a_transformMatrix + 1, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * (4 + 4));
-				this.gl.vertexAttribPointer(this.a_transformMatrix + 2, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * (8 + 4));
-				this.gl.vertexAttribPointer(this.a_transformMatrix + 3, 4, this.gl.FLOAT, false, this.FSIZE * this.countAttribData, this.FSIZE * (12 + 4));
-
-				// Enable the assignment to a_transformMatrix variable
-				this.gl.enableVertexAttribArray(this.a_transformMatrix);
-				this.gl.enableVertexAttribArray(this.a_transformMatrix + 1);
-				this.gl.enableVertexAttribArray(this.a_transformMatrix + 2);
-				this.gl.enableVertexAttribArray(this.a_transformMatrix + 3);
-
-				this.gl.uniform4f(this.u_color, 0.0, 0.0, 0.0, 1.0);
-
-				this.gl.drawElements(this.gl.TRIANGLES, N * M * countIndicesOneTip, this.gl.UNSIGNED_SHORT, 0);
 			}
 			
 			if (this.controlsParameters.showNormals) {
-                this.gl.uniform1f(this.u_useTransformMatrix, false);
 				// Bind the buffer object to target
 				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBufferNormalVector);
 				// Write date into the buffer object
@@ -1384,158 +1208,270 @@ const Data = {
         
         this.setVertexBuffersAndDraw();
     },
-    calculateLineSurfaceSpline: function () {
+calculateLineSurfaceSpline: function () {
+    let i, j;
 
-        let i, j;
+    const N_ctr = this.controlsParameters.N_ctr;
+    const M_ctr = this.controlsParameters.M_ctr;
+    const N = this.controlsParameters.N;
+    const M = this.controlsParameters.M;
 
-        const N_ctr = this.controlsParameters.N_ctr;
-        const M_ctr = this.controlsParameters.M_ctr;
-        const N = this.controlsParameters.N;
-        const M = this.controlsParameters.M;
-
-        // INITIALIZE PARAMETRIC COORDINATES
-        for (i = 0; i < N_ctr; i++) 
-        {
-        	for (j = 0; j < M_ctr; j++)
-        	{
-				// switch (this.controlsParameters.paramCoords) {
-				// case "uniform":
-					// this.pointsCtr[i][j].u = u;
-					// this.pointsCtr[i][j].v = v;
-					// break;
-				// case "chordal":
-					// this.pointsCtr[i][j].u = u;
-					// this.pointsCtr[i][j].v = v;
-					// break;
-				// case "centripetal":
-					// this.pointsCtr[i][j].u = u;
-					// this.pointsCtr[i][j].v = v;
-					// break;
-        	}
-        }
-
-        this.pointsSpline = new Array(N);
-        this.tangents1Spline = new Array(N);
-        this.tangents2Spline = new Array(N);
-        this.normalsSpline = new Array(N);
-        for (i = 0; i < N; i++) {
-            this.pointsSpline[i] = new Array(M);
-            this.tangents1Spline[i] = new Array(M);
-            this.tangents2Spline[i] = new Array(M);
-            this.normalsSpline[i] = new Array(M);
-            for (j = 0; j < M; j++) {
-                this.tangents1Spline[i][j] = new Array(3);
-                this.tangents2Spline[i][j] = new Array(3);
-                this.normalsSpline[i][j] = new Array(3);
+    // INITIALIZE PARAMETRIC COORDINATES
+    
+    switch (this.controlsParameters.paramCoords) {
+        case "uniform":
+            for (i = 0; i < N_ctr; i++) {
+                for (j = 0; j < M_ctr; j++) {
+                    this.pointsCtr[i][j].u = i / (N_ctr - 1);
+                    this.pointsCtr[i][j].v = j / (M_ctr - 1);
+                }
             }
+            break;
+            
+        case "chordal":
+    let u_vals = new Array(N_ctr);
+    u_vals[0] = 0;
+    let totalLenU = 0;
+    let avgLengthsU = new Array(N_ctr - 1).fill(0);
+    
+    for (let i = 0; i < N_ctr - 1; i++) {
+        let sumLen = 0;
+        for (let j = 0; j < M_ctr; j++) {
+            const dx = this.pointsCtr[i+1][j].x - this.pointsCtr[i][j].x;
+            const dy = this.pointsCtr[i+1][j].y - this.pointsCtr[i][j].y;
+            const dz = this.pointsCtr[i+1][j].z - this.pointsCtr[i][j].z;
+            sumLen += Math.sqrt(dx*dx + dy*dy + dz*dz);
         }
-        //for (i = 0; i < N; i++)
-        //{
-        //	for (j = 0; j < M; j++)
-        //	{
-        //      // CALCULATE SPLINE COORDINATES
-        //      const x = ;
-        //      const y = ;
-        //      const z = ;
-        //      
-        //      pt = new Point(x, y, z);
-        //      this.pointsSpline[i][j] = pt;
-
-        //      //CALCULATE TANGENT VECTORS
-        //      const x_u = ;
-        //      const y_u = ;
-        //      const z_u = ;
-
-        //      const x_v = ;
-        //      const y_v = ;
-        //      const z_v = ;
-
-        //      const pt_u = vec3.fromValues(x_u, y_u, z_u);
-        //      const pt_v = vec3.fromValues(x_v, y_v, z_v);
-
-        //      //CALCULATE NORMAL VECTOR
-        //      const normal = vec3.create();
-
-        //        vec3.normalize(normal, normal);
-        //        vec3.scale(normal, normal, this.controlsParameters.normalsLength);
-        
-        //        vec3.normalize(pt_u, pt_u);
-        //        vec3.scale(pt_u, pt_u, this.controlsParameters.tangents1Length);
-
-        //        this.tangents1Spline[i][j][0] = pt_u[0];
-        //        this.tangents1Spline[i][j][1] = pt_u[1];
-        //        this.tangents1Spline[i][j][2] = pt_u[2];
-
-        //        vec3.normalize(pt_v, pt_v);
-        //        vec3.scale(pt_v, pt_v, this.controlsParameters.tangents2Length);
-
-        //        this.tangents2Spline[i][j][0] = pt_v[0];
-        //        this.tangents2Spline[i][j][1] = pt_v[1];
-        //        this.tangents2Spline[i][j][2] = pt_v[2];
-                
-                
-        //      this.normalsSpline[i][j][0] = normal[0];
-        //      this.normalsSpline[i][j][1] = normal[1];
-        //      this.normalsSpline[i][j][2] = normal[2];
-        //	}
-        //}
-
-    this.create_coord_tip("tangents1", this.heighTip, N, M);
-		this.create_coord_tip("tangents2", this.heighTip, N, M);
-		this.create_coord_tip("normals", this.heighTip, N, M);
-        this.create_indexes_tip("tangents1", N, M);
-        this.create_indexes_tip("tangents2", N, M);
-        this.create_indexes_tip("normals", N, M);
-        this.verticesSpline = new Float32Array(N * M * 6);
-        this.verticesTangent1Vector = new Float32Array(N * M * 6);
-        this.verticesTangent2Vector = new Float32Array(N * M * 6);
-        this.verticesNormalVector = new Float32Array(N * M * 6);
-        for (i = 0; i < N; i++)
-            for (j = 0; j < M; j++) {
-                const offset = i * M + j;
-                this.verticesSpline[offset * 6    ] = this.pointsSpline[i][j].x;
-                this.verticesSpline[offset * 6 + 1] = this.pointsSpline[i][j].y;
-                this.verticesSpline[offset * 6 + 2] = this.pointsSpline[i][j].z;
-                this.verticesSpline[offset * 6 + 3] = this.normalsSpline[i][j][0];
-                this.verticesSpline[offset * 6 + 4] = this.normalsSpline[i][j][1];
-                this.verticesSpline[offset * 6 + 5] = this.normalsSpline[i][j][2];
-				this.verticesTangent1Vector[2 * offset * 3    ] = this.pointsSpline[i][j].x;
-				this.verticesTangent1Vector[2 * offset * 3 + 1] = this.pointsSpline[i][j].y;
-				this.verticesTangent1Vector[2 * offset * 3 + 2] = this.pointsSpline[i][j].z;
-				this.verticesTangent1Vector[(2 * offset + 1) * 3    ] = this.pointsSpline[i][j].x + this.tangents1Spline[i][j][0];
-				this.verticesTangent1Vector[(2 * offset + 1) * 3 + 1] = this.pointsSpline[i][j].y + this.tangents1Spline[i][j][1];
-				this.verticesTangent1Vector[(2 * offset + 1) * 3 + 2] = this.pointsSpline[i][j].z + this.tangents1Spline[i][j][2];
-				
-				this.setVector("tangents1", this.verticesTangent1Vector[2 * offset * 3    ], this.verticesTangent1Vector[2 * offset * 3 + 1], this.verticesTangent1Vector[2 * offset * 3 + 2],
-                         this.verticesTangent1Vector[(2 * offset + 1) * 3    ], this.verticesTangent1Vector[(2 * offset + 1) * 3 + 1], this.verticesTangent1Vector[(2 * offset + 1) * 3 + 2],
-                         i, j);
-                         
-
-				this.verticesTangent2Vector[2 * offset * 3    ] = this.pointsSpline[i][j].x;
-				this.verticesTangent2Vector[2 * offset * 3 + 1] = this.pointsSpline[i][j].y;
-				this.verticesTangent2Vector[2 * offset * 3 + 2] = this.pointsSpline[i][j].z;
-				this.verticesTangent2Vector[(2 * offset + 1) * 3    ] = this.pointsSpline[i][j].x + this.tangents2Spline[i][j][0];
-				this.verticesTangent2Vector[(2 * offset + 1) * 3 + 1] = this.pointsSpline[i][j].y + this.tangents2Spline[i][j][1];
-				this.verticesTangent2Vector[(2 * offset + 1) * 3 + 2] = this.pointsSpline[i][j].z + this.tangents2Spline[i][j][2];
-				
-				this.setVector("tangents2", this.verticesTangent2Vector[2 * offset * 3    ], this.verticesTangent2Vector[2 * offset * 3 + 1], this.verticesTangent2Vector[2 * offset * 3 + 2],
-                         this.verticesTangent2Vector[(2 * offset + 1) * 3    ], this.verticesTangent2Vector[(2 * offset + 1) * 3 + 1], this.verticesTangent2Vector[(2 * offset + 1) * 3 + 2],
-                         i, j);
-				this.verticesNormalVector[2 * offset * 3    ] = this.pointsSpline[i][j].x;
-				this.verticesNormalVector[2 * offset * 3 + 1] = this.pointsSpline[i][j].y;
-				this.verticesNormalVector[2 * offset * 3 + 2] = this.pointsSpline[i][j].z;
-				this.verticesNormalVector[(2 * offset + 1) * 3    ] = this.pointsSpline[i][j].x + this.normalsSpline[i][j][0];
-				this.verticesNormalVector[(2 * offset + 1) * 3 + 1] = this.pointsSpline[i][j].y + this.normalsSpline[i][j][1];
-				this.verticesNormalVector[(2 * offset + 1) * 3 + 2] = this.pointsSpline[i][j].z + this.normalsSpline[i][j][2];
-				
-				this.setVector("normals", this.verticesNormalVector[2 * offset * 3    ], this.verticesNormalVector[2 * offset * 3 + 1],       this.verticesNormalVector[2 * offset * 3 + 2],
-                         this.verticesNormalVector[(2 * offset + 1) * 3    ], this.verticesNormalVector[(2 * offset + 1) * 3 + 1], this.verticesNormalVector[(2 * offset + 1) * 3 + 2],
-                         i, j);
-            }
-
-        this.createIndicesSplineLines(N, M);
-        this.createIndicesSplineSurface(N, M);
+        avgLengthsU[i] = sumLen / M_ctr;
+        totalLenU += avgLengthsU[i];
     }
+    
+    let accU = 0;
+    for (let i = 1; i < N_ctr; i++) {
+        accU += avgLengthsU[i-1];
+        u_vals[i] = accU / totalLenU;
+    }
+    
+    let v_vals = new Array(M_ctr);
+    v_vals[0] = 0;
+    let totalLenV = 0;
+    let avgLengthsV = new Array(M_ctr - 1).fill(0);
+    
+    for (let j = 0; j < M_ctr - 1; j++) {
+        let sumLen = 0;
+        for (let i = 0; i < N_ctr; i++) {
+            const dx = this.pointsCtr[i][j+1].x - this.pointsCtr[i][j].x;
+            const dy = this.pointsCtr[i][j+1].y - this.pointsCtr[i][j].y;
+            const dz = this.pointsCtr[i][j+1].z - this.pointsCtr[i][j].z;
+            sumLen += Math.sqrt(dx*dx + dy*dy + dz*dz);
+        }
+        avgLengthsV[j] = sumLen / N_ctr;
+        totalLenV += avgLengthsV[j];
+    }
+    
+    let accV = 0;
+    for (let j = 1; j < M_ctr; j++) {
+        accV += avgLengthsV[j-1];
+        v_vals[j] = accV / totalLenV;
+    }
+    
+    for (let i = 0; i < N_ctr; i++) {
+        for (let j = 0; j < M_ctr; j++) {
+            this.pointsCtr[i][j].u = u_vals[i];
+            this.pointsCtr[i][j].v = v_vals[j];
+        }
+    }
+    break;
+            
+case "centripetal":
+    let u_vals_cent = new Array(N_ctr);
+    u_vals_cent[0] = 0;
+    let totalLenU_cent = 0;
+    let avgLengthsU_cent = new Array(N_ctr - 1).fill(0);
+    
+    for (let i = 0; i < N_ctr - 1; i++) {
+        let sumLen = 0;
+        for (let j = 0; j < M_ctr; j++) {
+            const dx = this.pointsCtr[i+1][j].x - this.pointsCtr[i][j].x;
+            const dy = this.pointsCtr[i+1][j].y - this.pointsCtr[i][j].y;
+            const dz = this.pointsCtr[i+1][j].z - this.pointsCtr[i][j].z;
+            const chordLength = Math.sqrt(dx*dx + dy*dy + dz*dz);
+            sumLen += Math.sqrt(chordLength); 
+        }
+        avgLengthsU_cent[i] = sumLen / M_ctr;
+        totalLenU_cent += avgLengthsU_cent[i];
+    }
+    
+    let accU_cent = 0;
+    for (let i = 1; i < N_ctr; i++) {
+        accU_cent += avgLengthsU_cent[i-1];
+        u_vals_cent[i] = accU_cent / totalLenU_cent;
+    }
+    
+    let v_vals_cent = new Array(M_ctr);
+    v_vals_cent[0] = 0;
+    let totalLenV_cent = 0;
+    let avgLengthsV_cent = new Array(M_ctr - 1).fill(0);
+    
+    for (let j = 0; j < M_ctr - 1; j++) {
+        let sumLen = 0;
+        for (let i = 0; i < N_ctr; i++) {
+            const dx = this.pointsCtr[i][j+1].x - this.pointsCtr[i][j].x;
+            const dy = this.pointsCtr[i][j+1].y - this.pointsCtr[i][j].y;
+            const dz = this.pointsCtr[i][j+1].z - this.pointsCtr[i][j].z;
+            const chordLength = Math.sqrt(dx*dx + dy*dy + dz*dz);
+            sumLen += Math.sqrt(chordLength);
+        }
+        avgLengthsV_cent[j] = sumLen / N_ctr;
+        totalLenV_cent += avgLengthsV_cent[j];
+    }
+    
+    let accV_cent = 0;
+    for (let j = 1; j < M_ctr; j++) {
+        accV_cent += avgLengthsV_cent[j-1];
+        v_vals_cent[j] = accV_cent / totalLenV_cent;
+    }
+    
+
+    for (let i = 0; i < N_ctr; i++) {
+        for (let j = 0; j < M_ctr; j++) {
+            this.pointsCtr[i][j].u = u_vals_cent[i];
+            this.pointsCtr[i][j].v = v_vals_cent[j];
+        }
+    }
+    break;    
+}
+
+    const du = (this.pointsCtr[N_ctr - 1][0].u - this.pointsCtr[0][0].u) / (N - 1);
+    const dv = (this.pointsCtr[0][M_ctr - 1].v - this.pointsCtr[0][0].v) / (M - 1);
+
+    this.pointsSpline = new Array(N);
+    this.normalsSpline = new Array(N);
+    for (i = 0; i < N; i++) {
+        this.pointsSpline[i] = new Array(M);
+        this.normalsSpline[i] = new Array(M);
+        for (j = 0; j < M; j++)
+            this.normalsSpline[i][j] = new Array(3);
+    }
+
+    let ii, jj;
+    
+    for (i = 0; i < N; i++) {
+        const u = i * du;
+        ii = 0;
+        while (ii < N_ctr - 2 && u > this.pointsCtr[ii + 1][0].u)
+            ii++;
+        
+        for (j = 0; j < M; j++) {
+            const v = j * dv;
+            jj = 0;
+            while (jj < M_ctr - 2 && v > this.pointsCtr[0][jj + 1].v)
+                jj++;
+
+            const omega = (u - this.pointsCtr[ii][0].u) / 
+                         (this.pointsCtr[ii + 1][0].u - this.pointsCtr[ii][0].u);
+            const ksi = (v - this.pointsCtr[0][jj].v) / 
+                       (this.pointsCtr[0][jj + 1].v - this.pointsCtr[0][jj].v);
+
+            const x0 = this.pointsCtr[ii][jj].x * (1 - ksi) + 
+                       this.pointsCtr[ii][jj + 1].x * ksi;
+            const y0 = this.pointsCtr[ii][jj].y * (1 - ksi) + 
+                       this.pointsCtr[ii][jj + 1].y * ksi;
+            const z0 = this.pointsCtr[ii][jj].z * (1 - ksi) + 
+                       this.pointsCtr[ii][jj + 1].z * ksi;
+
+            const x1 = this.pointsCtr[ii + 1][jj].x * (1 - ksi) + 
+                       this.pointsCtr[ii + 1][jj + 1].x * ksi;
+            const y1 = this.pointsCtr[ii + 1][jj].y * (1 - ksi) + 
+                       this.pointsCtr[ii + 1][jj + 1].y * ksi;
+            const z1 = this.pointsCtr[ii + 1][jj].z * (1 - ksi) + 
+                       this.pointsCtr[ii + 1][jj + 1].z * ksi;
+
+            const x = x0 * (1 - omega) + x1 * omega;
+            const y = y0 * (1 - omega) + y1 * omega;
+            const z = z0 * (1 - omega) + z1 * omega;
+
+            const pt = new Point(x, y, z);
+            this.pointsSpline[i][j] = pt;
+
+            const x_u = (x1 - x0);
+            const y_u = (y1 - y0);
+            const z_u = (z1 - z0);
+            
+            const dv_interval = this.pointsCtr[0][jj + 1].v - this.pointsCtr[0][jj].v;
+            
+            const x0_v = (this.pointsCtr[ii][jj + 1].x - this.pointsCtr[ii][jj].x) / dv_interval;
+            const y0_v = (this.pointsCtr[ii][jj + 1].y - this.pointsCtr[ii][jj].y) / dv_interval;
+            const z0_v = (this.pointsCtr[ii][jj + 1].z - this.pointsCtr[ii][jj].z) / dv_interval;
+
+            const x1_v = (this.pointsCtr[ii + 1][jj + 1].x - this.pointsCtr[ii + 1][jj].x) / dv_interval;
+            const y1_v = (this.pointsCtr[ii + 1][jj + 1].y - this.pointsCtr[ii + 1][jj].y) / dv_interval;
+            const z1_v = (this.pointsCtr[ii + 1][jj + 1].z - this.pointsCtr[ii + 1][jj].z) / dv_interval;
+
+            const x_v = x0_v * (1 - omega) + x1_v * omega;
+            const y_v = y0_v * (1 - omega) + y1_v * omega;
+            const z_v = z0_v * (1 - omega) + z1_v * omega;
+
+            const pt_u = vec3.fromValues(x_u, y_u, z_u);
+            const pt_v = vec3.fromValues(x_v, y_v, z_v);
+
+            const normal = vec3.create();
+            vec3.cross(normal, pt_u, pt_v);
+            
+
+            vec3.normalize(normal, normal);
+            
+
+            vec3.scale(normal, normal, this.controlsParameters.normalsLength);
+            
+            this.normalsSpline[i][j][0] = normal[0];
+            this.normalsSpline[i][j][1] = normal[1];
+            this.normalsSpline[i][j][2] = normal[2];
+        }
+    }
+
+    this.create_coord_tip("normals", this.heighTip, N, M);
+    this.create_indexes_tip("normals", N, M);
+    
+    this.verticesSpline = new Float32Array(N * M * 6); 
+    
+    this.verticesNormalVector = new Float32Array(N * M * 6);
+    
+    for (i = 0; i < N; i++) {
+        for (j = 0; j < M; j++) {
+            const offset = i * M + j;
+            
+            this.verticesSpline[offset * 6] = this.pointsSpline[i][j].x;
+            this.verticesSpline[offset * 6 + 1] = this.pointsSpline[i][j].y;
+            this.verticesSpline[offset * 6 + 2] = this.pointsSpline[i][j].z;
+            
+            this.verticesSpline[offset * 6 + 3] = this.normalsSpline[i][j][0];
+            this.verticesSpline[offset * 6 + 4] = this.normalsSpline[i][j][1];
+            this.verticesSpline[offset * 6 + 5] = this.normalsSpline[i][j][2];
+            
+            this.verticesNormalVector[2 * offset * 3] = this.pointsSpline[i][j].x;
+            this.verticesNormalVector[2 * offset * 3 + 1] = this.pointsSpline[i][j].y;
+            this.verticesNormalVector[2 * offset * 3 + 2] = this.pointsSpline[i][j].z;
+            
+            this.verticesNormalVector[(2 * offset + 1) * 3] = this.pointsSpline[i][j].x + this.normalsSpline[i][j][0];
+            this.verticesNormalVector[(2 * offset + 1) * 3 + 1] = this.pointsSpline[i][j].y + this.normalsSpline[i][j][1];
+            this.verticesNormalVector[(2 * offset + 1) * 3 + 2] = this.pointsSpline[i][j].z + this.normalsSpline[i][j][2];
+            
+            this.setVector(
+                this.verticesNormalVector[2 * offset * 3], 
+                this.verticesNormalVector[2 * offset * 3 + 1], 
+                this.verticesNormalVector[2 * offset * 3 + 2],
+                this.verticesNormalVector[(2 * offset + 1) * 3], 
+                this.verticesNormalVector[(2 * offset + 1) * 3 + 1], 
+                this.verticesNormalVector[(2 * offset + 1) * 3 + 2],
+                i, j
+            );
+        }
+    }
+
+    this.createIndicesSplineLines(N, M);
+    this.createIndicesSplineSurface(N, M);
+}
 }
 
 function mousedown(ev, canvas) {

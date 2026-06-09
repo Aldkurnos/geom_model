@@ -77,8 +77,7 @@ async function main() {
 class Point {
     constructor(x, y) {
         this.select = false;
-        // ДОБАВИТЬ ПАРАМЕТРИЧЕСКУЮ КООРДИНАТУ t
-		
+        this.t = 0;
         this.x = x;
         this.y = y;
         this.transformMatrix = mat4.create();
@@ -622,54 +621,150 @@ const Data = {
         
         this.setVertexBuffersAndDraw();
     },
-    calculateHermiteSpline: function () {
-		let i, j;
-        let pt;
-        let x, y;
+calculateHermiteSpline: function () {
+    let i, j;
+    let pt;
+    let x, y;
 
-        // расчет координат касательных векторов
-        this.mCtr = new Array(this.pointsCtr.length);
-        for (i = 0; i < this.pointsCtr.length; i++) {
-            x = this.mPointsCtr[i].x - this.pointsCtr[i].x;
-            y = this.mPointsCtr[i].y - this.pointsCtr[i].y;
-
-            pt = new Point(x, y);
-
-            this.mCtr[i] = pt;
-        }
-
-        // РАССЧИТАТЬ ЗНАЧЕНИЕ ПАРАМЕТРИЧЕСКИХ КООРДИНАТ КОНТРОЛЬНЫХ ТОЧЕК
-        switch (this.controlsParameters.paramCoords) {
-		case "uniform":
-			// this.pointsCtr[i].t = ;
-			break;
-		case "chordal":
-			// this.pointsCtr[i].t = ;
-			break;
-		case "centripetal":
-			// this.pointsCtr[i].t = ;
-			break;
-		}
-
-        const N = this.controlsParameters.countSplinePoints;
-        this.pointsSpline = new Array(N);
-
-        // РАСЧЕТ КООРДИНАТ ТОЧКИ СПЛАЙНА
-		switch (this.controlsParameters.formula) {
-		case "theoretical":
-			break;
-		case "practical":
-			break;
-		}
-        //pt = new Point(x, y);
-        //this.pointsSpline[j]=pt;
-
-        this.verticesSpline = new Float32Array(this.pointsSpline.length * 2);
-        for (j = 0; j < this.pointsSpline.length; j++) {
-            this.verticesSpline[j * 2] = this.pointsSpline[j].x;
-            this.verticesSpline[j * 2 + 1] = this.pointsSpline[j].y;
-        }
+    this.mCtr = new Array(this.pointsCtr.length);
+    for (i = 0; i < this.pointsCtr.length; i++) {
+        x = this.mPointsCtr[i].x - this.pointsCtr[i].x;
+        y = this.mPointsCtr[i].y - this.pointsCtr[i].y;
+        pt = new Point(x, y);
+        this.mCtr[i] = pt;
     }
+
+    // Расчет параметрических координат контрольных точек.
+    const n = this.pointsCtr.length - 1;
+    
+    switch (this.controlsParameters.paramCoords) {
+        case "uniform":
+            for (i = 0; i <= n; i++) {
+                this.pointsCtr[i].t = i / n;
+            }
+            break;
+            
+        case "chordal":
+            this.pointsCtr[0].t = 0;
+            let totalLength = 0;
+            let chordLengths = new Array(n);
+            
+            for (i = 0; i < n; i++) {
+                const dx = this.pointsCtr[i+1].x - this.pointsCtr[i].x;
+                const dy = this.pointsCtr[i+1].y - this.pointsCtr[i].y;
+                chordLengths[i] = Math.sqrt(dx*dx + dy*dy);
+                totalLength += chordLengths[i];
+            }
+            
+            let accumulatedLength = 0;
+            for (i = 1; i <= n; i++) {
+                accumulatedLength += chordLengths[i-1];
+                this.pointsCtr[i].t = accumulatedLength / totalLength;
+            }
+            break;
+            
+        case "centripetal":
+            this.pointsCtr[0].t = 0;
+            let totalCentLength = 0;
+            let centChordLengths = new Array(n);
+            
+            for (i = 0; i < n; i++) {
+                const dx = this.pointsCtr[i+1].x - this.pointsCtr[i].x;
+                const dy = this.pointsCtr[i+1].y - this.pointsCtr[i].y;
+                const chordLength = Math.sqrt(dx*dx + dy*dy);
+                centChordLengths[i] = Math.sqrt(chordLength);
+                totalCentLength += centChordLengths[i];
+            }
+            
+            let accumulatedCentLength = 0;
+            for (i = 1; i <= n; i++) {
+                accumulatedCentLength += centChordLengths[i-1];
+                this.pointsCtr[i].t = accumulatedCentLength / totalCentLength;
+            }
+            break;
+    }
+    
+    const k = 1.0;
+    
+    for (i = 0; i <= n; i++) {
+        this.pointsCtr[i].t = this.pointsCtr[i].t * k;
+    }
+
+    const N = this.controlsParameters.countSplinePoints;
+    this.pointsSpline = new Array(N);
+    
+    const numSegments = n;
+    
+    let pointIndex = 0;
+    
+    const tMin = this.pointsCtr[0].t;
+    const tMax = this.pointsCtr[n].t;
+    
+    for (let pointNum = 0; pointNum < N; pointNum++) {
+        const t = tMin + (pointNum / (N - 1)) * (tMax - tMin);
+        
+        let segment = 0;
+        while (segment < n && t > this.pointsCtr[segment + 1].t) {
+            segment++;
+        }
+        
+        const P0 = this.pointsCtr[segment];
+        const P1 = this.pointsCtr[segment + 1];
+
+        const M0 = this.mCtr[segment];
+        const M1 = this.mCtr[segment + 1];
+        
+        const t0 = P0.t;
+        const t1 = P1.t;
+        const deltaT = t1 - t0;
+        
+        let u;
+        if (deltaT === 0) {
+            u = 0;
+        } else {
+            u = (t - t0) / deltaT;
+            u = Math.max(0, Math.min(1, u));
+        }
+        
+        const H0 = 2 * u * u * u - 3 * u * u + 1;
+        const H1 = -2 * u * u * u + 3 * u * u;
+        const H2 = u * u * u - 2 * u * u + u;
+        const H3 = u * u * u - u * u;
+        
+        let xCoord, yCoord;
+        
+        switch (this.controlsParameters.formula) {
+            case "theoretical":
+                xCoord = H0 * P0.x + H1 * P1.x + H2 * M0.x + H3 * M1.x;
+                yCoord = H0 * P0.y + H1 * P1.y + H2 * M0.y + H3 * M1.y;
+                break;
+                
+            case "practical":
+                const A = 2 * P0.x - 2 * P1.x + M0.x + M1.x;
+                const B = -3 * P0.x + 3 * P1.x - 2 * M0.x - M1.x;
+                const C = M0.x;
+                const D = P0.x;
+                xCoord = ((A * u + B) * u + C) * u + D;
+                
+                const A_y = 2 * P0.y - 2 * P1.y + M0.y + M1.y;
+                const B_y = -3 * P0.y + 3 * P1.y - 2 * M0.y - M1.y;
+                const C_y = M0.y;
+                const D_y = P0.y;
+                yCoord = ((A_y * u + B_y) * u + C_y) * u + D_y;
+                break;
+        }
+        
+        pt = new Point(xCoord, yCoord);
+        this.pointsSpline[pointIndex] = pt;
+        pointIndex++;
+    }
+    
+    this.verticesSpline = new Float32Array(this.pointsSpline.length * 2);
+    for (j = 0; j < this.pointsSpline.length; j++) {
+        this.verticesSpline[j * 2] = this.pointsSpline[j].x;
+        this.verticesSpline[j * 2 + 1] = this.pointsSpline[j].y;
+    }
+}
 }
 
 function click(ev, canvas) {

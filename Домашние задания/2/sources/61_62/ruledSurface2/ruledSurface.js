@@ -145,6 +145,7 @@ function unproject(win, modelView, projection, viewport) {
 class Point {
     constructor(x, y, z) {
         this.select = false;
+        this.u = 0.0;
         // ДОБАВИТЬ ПАРАМЕТРИЧЕСКУЮ КООРДИНАТУ u
         this.x = x;
         this.y = y;
@@ -379,9 +380,9 @@ const Data = {
 		N_ctr: 4, 
 		showCtrPoints: true,
         controlPolygons: false,
-		ruledSurface: false,
+		ruledSurface: true,
 		paramCoords: "uniform",
-		visualize: "points",
+		visualize: "surface",
 		N: 50,
 		M: 2,
 		showNormals: false,
@@ -930,6 +931,9 @@ const Data = {
 		let pointsVectorCtr;
         let verticesVectorTip;
 
+        if (M === undefined)
+            M = this.controlsParameters.M;
+
         const number = i * M + j;
 		
 		switch (orient) {
@@ -966,7 +970,10 @@ const Data = {
 			break;
 		}
 		
-        const vec = vec3.normalize(vec3.create(), vec3.fromValues(x2 - x1, y2 - y1, z2 - z1));
+        const rawVec = vec3.fromValues(x2 - x1, y2 - y1, z2 - z1);
+        if (vec3.length(rawVec) <= 1.0e-6)
+            vec3.set(rawVec, 0.0, 0.0, 1.0);
+        const vec = vec3.normalize(vec3.create(), rawVec);
         const q = quat.rotationTo(quat.create(), [0.0, 0.0, 1.0], vec);
         const rotateMatrix = mat4.fromQuat(mat4.create(), q);
 
@@ -1703,6 +1710,177 @@ const Data = {
         
         this.setVertexBuffersAndDraw();
     },
+    distance3D: function (p0, p1) {
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const dz = p1.z - p0.z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    },
+    calculateBoundaryParamCoordinates: function () {
+        const N_ctr = this.controlsParameters.N_ctr;
+        const M_ctr = 2;
+        const knots = new Array(N_ctr);
+
+        knots[0] = 0.0;
+        for (let i = 1; i < N_ctr; i++) {
+            let step = 1.0;
+
+            switch (this.controlsParameters.paramCoords) {
+            case "chordal":
+                step = 0.0;
+                for (let j = 0; j < M_ctr; j++)
+                    step += this.distance3D(this.pointsCtr[i - 1][j], this.pointsCtr[i][j]);
+                step /= M_ctr;
+                break;
+            case "centripetal":
+                step = 0.0;
+                for (let j = 0; j < M_ctr; j++)
+                    step += Math.sqrt(this.distance3D(this.pointsCtr[i - 1][j], this.pointsCtr[i][j]));
+                step /= M_ctr;
+                break;
+            case "uniform":
+            default:
+                step = 1.0;
+                break;
+            }
+
+            if (step <= 1.0e-6)
+                step = 1.0;
+
+            knots[i] = knots[i - 1] + step;
+        }
+
+        for (let i = 0; i < N_ctr; i++)
+            for (let j = 0; j < M_ctr; j++)
+                this.pointsCtr[i][j].u = knots[i];
+
+        return knots;
+    },
+    solveScalarTridiagonal: function (lower, diag, upper, rhs) {
+        const n = rhs.length;
+        const c = new Array(n);
+        const d = new Array(n);
+        const result = new Array(n);
+
+        c[0] = n > 1 ? upper[0] / diag[0] : 0.0;
+        d[0] = rhs[0] / diag[0];
+
+        for (let i = 1; i < n; i++) {
+            const denom = diag[i] - lower[i] * c[i - 1];
+            c[i] = i < n - 1 ? upper[i] / denom : 0.0;
+            d[i] = (rhs[i] - lower[i] * d[i - 1]) / denom;
+        }
+
+        result[n - 1] = d[n - 1];
+        for (let i = n - 2; i >= 0; i--)
+            result[i] = d[i] - c[i] * result[i + 1];
+
+        return result;
+    },
+    solveBoundarySplineDerivatives: function (boundaryIndex, knots) {
+        const count = this.controlsParameters.N_ctr;
+        const derivatives = new Array(count);
+
+        derivatives[0] = this.m10Ctr[0][boundaryIndex];
+        derivatives[count - 1] = this.m10Ctr[count - 1][boundaryIndex];
+
+        if (count == 2)
+            return derivatives;
+
+        const unknowns = count - 2;
+        const lower = new Array(unknowns).fill(0.0);
+        const diag = new Array(unknowns).fill(0.0);
+        const upper = new Array(unknowns).fill(0.0);
+        const rhsX = new Array(unknowns).fill(0.0);
+        const rhsY = new Array(unknowns).fill(0.0);
+        const rhsZ = new Array(unknowns).fill(0.0);
+
+        for (let i = 1; i < count - 1; i++) {
+            const row = i - 1;
+            const hPrev = knots[i] - knots[i - 1];
+            const hNext = knots[i + 1] - knots[i];
+            const pPrev = this.pointsCtr[i - 1][boundaryIndex];
+            const p = this.pointsCtr[i][boundaryIndex];
+            const pNext = this.pointsCtr[i + 1][boundaryIndex];
+
+            lower[row] = row > 0 ? hNext : 0.0;
+            diag[row] = 2.0 * (hPrev + hNext);
+            upper[row] = row < unknowns - 1 ? hPrev : 0.0;
+            rhsX[row] = 3.0 * (hNext * (p.x - pPrev.x) / hPrev + hPrev * (pNext.x - p.x) / hNext);
+            rhsY[row] = 3.0 * (hNext * (p.y - pPrev.y) / hPrev + hPrev * (pNext.y - p.y) / hNext);
+            rhsZ[row] = 3.0 * (hNext * (p.z - pPrev.z) / hPrev + hPrev * (pNext.z - p.z) / hNext);
+
+            if (row == 0) {
+                rhsX[row] -= hNext * derivatives[0].x;
+                rhsY[row] -= hNext * derivatives[0].y;
+                rhsZ[row] -= hNext * derivatives[0].z;
+            }
+            if (row == unknowns - 1) {
+                rhsX[row] -= hPrev * derivatives[count - 1].x;
+                rhsY[row] -= hPrev * derivatives[count - 1].y;
+                rhsZ[row] -= hPrev * derivatives[count - 1].z;
+            }
+        }
+
+        const solvedX = this.solveScalarTridiagonal(lower, diag, upper, rhsX);
+        const solvedY = this.solveScalarTridiagonal(lower, diag, upper, rhsY);
+        const solvedZ = this.solveScalarTridiagonal(lower, diag, upper, rhsZ);
+
+        for (let i = 1; i < count - 1; i++)
+            derivatives[i] = new Point(solvedX[i - 1], solvedY[i - 1], solvedZ[i - 1]);
+
+        return derivatives;
+    },
+    evaluateBoundarySpline: function (boundaryIndex, knots, derivatives, uGlobal) {
+        const count = this.controlsParameters.N_ctr;
+        let segment = count - 2;
+
+        for (let i = 0; i < count - 1; i++) {
+            if (uGlobal <= knots[i + 1]) {
+                segment = i;
+                break;
+            }
+        }
+
+        const p0 = this.pointsCtr[segment][boundaryIndex];
+        const p1 = this.pointsCtr[segment + 1][boundaryIndex];
+        const h = knots[segment + 1] - knots[segment];
+        const u = h > 1.0e-6 ? (uGlobal - knots[segment]) / h : 0.0;
+        const u2 = u * u;
+        const u3 = u2 * u;
+        const h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+        const h10 = u3 - 2.0 * u2 + u;
+        const h01 = -2.0 * u3 + 3.0 * u2;
+        const h11 = u3 - u2;
+        const dh00 = (6.0 * u2 - 6.0 * u) / h;
+        const dh10 = 3.0 * u2 - 4.0 * u + 1.0;
+        const dh01 = (-6.0 * u2 + 6.0 * u) / h;
+        const dh11 = 3.0 * u2 - 2.0 * u;
+        const m0 = derivatives[segment];
+        const m1 = derivatives[segment + 1];
+
+        return {
+            point: new Point(
+                h00 * p0.x + h10 * h * m0.x + h01 * p1.x + h11 * h * m1.x,
+                h00 * p0.y + h10 * h * m0.y + h01 * p1.y + h11 * h * m1.y,
+                h00 * p0.z + h10 * h * m0.z + h01 * p1.z + h11 * h * m1.z
+            ),
+            tangent: vec3.fromValues(
+                dh00 * p0.x + dh10 * m0.x + dh01 * p1.x + dh11 * m1.x,
+                dh00 * p0.y + dh10 * m0.y + dh01 * p1.y + dh11 * m1.y,
+                dh00 * p0.z + dh10 * m0.z + dh01 * p1.z + dh11 * m1.z
+            )
+        };
+    },
+    normalizeAndScale: function (vector, length) {
+        const result = vec3.clone(vector);
+        if (vec3.length(result) <= 1.0e-6)
+            return vec3.fromValues(0.0, 0.0, 0.0);
+
+        vec3.normalize(result, result);
+        vec3.scale(result, result, length);
+        return result;
+    },
     calculateRuledSurface: function () {
 
         let i, j;
@@ -1723,22 +1901,9 @@ const Data = {
             }
 
         // INITIALIZE PARAMETRIC COORDINATES
-        for (i = 0; i < N_ctr; i++) 
-        {
-        	for (j = 0; j < M_ctr; j++)
-        	{
-				// switch (this.controlsParameters.paramCoords) {
-				// case "uniform":
-					// this.pointsCtr[i][j].u = u;
-					// break;
-				// case "chordal":
-					// this.pointsCtr[i][j].u = u;
-					// break;
-				// case "centripetal":
-					// this.pointsCtr[i][j].u = u;
-					// break;
-        	}
-        }
+        const knots = this.calculateBoundaryParamCoordinates();
+        const boundary0Derivatives = this.solveBoundarySplineDerivatives(0, knots);
+        const boundary1Derivatives = this.solveBoundarySplineDerivatives(1, knots);
 
         this.pointsSurface = new Array(N);
         this.tangents1Surface = new Array(N);
@@ -1749,10 +1914,11 @@ const Data = {
             this.tangents1Surface[i] = new Array(M);
             this.tangents2Surface[i] = new Array(M);
             this.normalsSurface[i] = new Array(M);
-            for (j = 0; j < M; j++)
+            for (j = 0; j < M; j++) {
                 this.tangents1Surface[i][j] = new Array(3);
                 this.tangents2Surface[i][j] = new Array(3);
                 this.normalsSurface[i][j] = new Array(3);
+            }
         }
 
         //for (i = 0; i < N; i++)
@@ -1805,6 +1971,53 @@ const Data = {
         //      this.normalsSurface[i][j][2] = normal[2];
         //	}
         //}
+
+        const u0 = knots[0];
+        const uN = knots[N_ctr - 1];
+        for (i = 0; i < N; i++) {
+            const alpha = N == 1 ? 0.0 : i / (N - 1);
+            const uGlobal = u0 + (uN - u0) * alpha;
+            const boundary0 = this.evaluateBoundarySpline(0, knots, boundary0Derivatives, uGlobal);
+            const boundary1 = this.evaluateBoundarySpline(1, knots, boundary1Derivatives, uGlobal);
+
+            for (j = 0; j < M; j++) {
+                const v = M == 1 ? 0.0 : j / (M - 1);
+                const oneMinusV = 1.0 - v;
+                const x = oneMinusV * boundary0.point.x + v * boundary1.point.x;
+                const y = oneMinusV * boundary0.point.y + v * boundary1.point.y;
+                const z = oneMinusV * boundary0.point.z + v * boundary1.point.z;
+
+                const pt = new Point(x, y, z);
+                this.pointsSurface[i][j] = pt;
+
+                const pt_u = vec3.fromValues(
+                    oneMinusV * boundary0.tangent[0] + v * boundary1.tangent[0],
+                    oneMinusV * boundary0.tangent[1] + v * boundary1.tangent[1],
+                    oneMinusV * boundary0.tangent[2] + v * boundary1.tangent[2]
+                );
+                const pt_v = vec3.fromValues(
+                    boundary1.point.x - boundary0.point.x,
+                    boundary1.point.y - boundary0.point.y,
+                    boundary1.point.z - boundary0.point.z
+                );
+                const normal = vec3.cross(vec3.create(), pt_u, pt_v);
+                const tangent1 = this.normalizeAndScale(pt_u, this.controlsParameters.tangents1Length);
+                const tangent2 = this.normalizeAndScale(pt_v, this.controlsParameters.tangents2Length);
+                const normalScaled = this.normalizeAndScale(normal, this.controlsParameters.normalsLength);
+
+                this.tangents1Surface[i][j][0] = tangent1[0];
+                this.tangents1Surface[i][j][1] = tangent1[1];
+                this.tangents1Surface[i][j][2] = tangent1[2];
+
+                this.tangents2Surface[i][j][0] = tangent2[0];
+                this.tangents2Surface[i][j][1] = tangent2[1];
+                this.tangents2Surface[i][j][2] = tangent2[2];
+
+                this.normalsSurface[i][j][0] = normalScaled[0];
+                this.normalsSurface[i][j][1] = normalScaled[1];
+                this.normalsSurface[i][j][2] = normalScaled[2];
+            }
+        }
 
     this.create_coord_tip("tangents1", this.heighTip, N, M);
 		this.create_coord_tip("tangents2", this.heighTip, N, M);

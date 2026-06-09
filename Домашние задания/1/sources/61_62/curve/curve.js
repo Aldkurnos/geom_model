@@ -79,6 +79,7 @@ async function main() {
 class Point {
     constructor(x, y) {
         this.select = false;
+        this.t = 0.0;
         // ДОБАВИТЬ ПАРАМЕТРИЧЕСКУЮ КООРДИНАТУ t
 		
         this.x = x;
@@ -142,14 +143,14 @@ const Data = {
     isSelectedLeftCtrlPoint: false,
     isSelectedRightCtrlPoint: false,
     controlsParameters: {
-		leftBC: "type 2",
-		rightBC: "type 2",
+		leftBC: "type 1",
+		rightBC: "type 1",
 		showCtrPoints: true,
         controlPolygon: false,
-		naturalSpline: false,
-        countSplinePoints: 10,
+		naturalSpline: true,
+        countSplinePoints: 100,
 		paramCoords: "uniform",
-		visualize: "points"
+		visualize: "line"
 	},
     init: function (gl) {
         this.gl = gl;
@@ -662,12 +663,158 @@ const Data = {
         
         this.setVertexBuffersAndDraw();
     },
+    distance: function (p0, p1) {
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        return Math.sqrt(dx * dx + dy * dy);
+    },
+    calculateParamCoordinates: function () {
+        if (this.pointsCtr.length == 0)
+            return;
+
+        this.pointsCtr[0].t = 0.0;
+        for (let i = 1; i < this.pointsCtr.length; i++) {
+            let step = 1.0;
+            const chord = this.distance(this.pointsCtr[i - 1], this.pointsCtr[i]);
+
+            switch (this.controlsParameters.paramCoords) {
+            case "chordal":
+                step = chord;
+                break;
+            case "centripetal":
+                step = Math.sqrt(chord);
+                break;
+            case "uniform":
+            default:
+                step = 1.0;
+                break;
+            }
+
+            if (step <= 1.0e-6)
+                step = 1.0;
+
+            this.pointsCtr[i].t = this.pointsCtr[i - 1].t + step;
+        }
+    },
+    solveScalarTridiagonal: function (lower, diag, upper, rhs) {
+        const n = rhs.length;
+        const c = new Array(n);
+        const d = new Array(n);
+        const result = new Array(n);
+
+        c[0] = n > 1 ? upper[0] / diag[0] : 0.0;
+        d[0] = rhs[0] / diag[0];
+
+        for (let i = 1; i < n; i++) {
+            const denom = diag[i] - lower[i] * c[i - 1];
+            c[i] = i < n - 1 ? upper[i] / denom : 0.0;
+            d[i] = (rhs[i] - lower[i] * d[i - 1]) / denom;
+        }
+
+        result[n - 1] = d[n - 1];
+        for (let i = n - 2; i >= 0; i--)
+            result[i] = d[i] - c[i] * result[i + 1];
+
+        return result;
+    },
+    solveSplineDerivatives: function (leftDerivative, rightDerivative) {
+        const points = this.pointsCtr;
+        const count = points.length;
+        const derivatives = new Array(count);
+
+        derivatives[0] = leftDerivative;
+        derivatives[count - 1] = rightDerivative;
+
+        if (count == 2)
+            return derivatives;
+
+        const unknowns = count - 2;
+        const lower = new Array(unknowns).fill(0.0);
+        const diag = new Array(unknowns).fill(0.0);
+        const upper = new Array(unknowns).fill(0.0);
+        const rhsX = new Array(unknowns).fill(0.0);
+        const rhsY = new Array(unknowns).fill(0.0);
+
+        for (let i = 1; i < count - 1; i++) {
+            const row = i - 1;
+            const hPrev = points[i].t - points[i - 1].t;
+            const hNext = points[i + 1].t - points[i].t;
+            const dxPrev = points[i].x - points[i - 1].x;
+            const dyPrev = points[i].y - points[i - 1].y;
+            const dxNext = points[i + 1].x - points[i].x;
+            const dyNext = points[i + 1].y - points[i].y;
+
+            lower[row] = row > 0 ? hNext : 0.0;
+            diag[row] = 2.0 * (hPrev + hNext);
+            upper[row] = row < unknowns - 1 ? hPrev : 0.0;
+            rhsX[row] = 3.0 * (hNext * dxPrev / hPrev + hPrev * dxNext / hNext);
+            rhsY[row] = 3.0 * (hNext * dyPrev / hPrev + hPrev * dyNext / hNext);
+
+            if (row == 0) {
+                rhsX[row] -= hNext * leftDerivative.x;
+                rhsY[row] -= hNext * leftDerivative.y;
+            }
+            if (row == unknowns - 1) {
+                rhsX[row] -= hPrev * rightDerivative.x;
+                rhsY[row] -= hPrev * rightDerivative.y;
+            }
+        }
+
+        const solvedX = this.solveScalarTridiagonal(lower, diag, upper, rhsX);
+        const solvedY = this.solveScalarTridiagonal(lower, diag, upper, rhsY);
+
+        for (let i = 1; i < count - 1; i++)
+            derivatives[i] = new Point(solvedX[i - 1], solvedY[i - 1]);
+
+        return derivatives;
+    },
+    evaluateSpline: function (derivatives, t) {
+        const points = this.pointsCtr;
+        let segment = points.length - 2;
+
+        for (let i = 0; i < points.length - 1; i++) {
+            if (t <= points[i + 1].t) {
+                segment = i;
+                break;
+            }
+        }
+
+        const p0 = points[segment];
+        const p1 = points[segment + 1];
+        const h = p1.t - p0.t;
+        const u = h > 1.0e-6 ? (t - p0.t) / h : 0.0;
+        const u2 = u * u;
+        const u3 = u2 * u;
+        const h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+        const h10 = u3 - 2.0 * u2 + u;
+        const h01 = -2.0 * u3 + 3.0 * u2;
+        const h11 = u3 - u2;
+        const m0 = derivatives[segment];
+        const m1 = derivatives[segment + 1];
+
+        return new Point(
+            h00 * p0.x + h10 * h * m0.x + h01 * p1.x + h11 * h * m1.x,
+            h00 * p0.y + h10 * h * m0.y + h01 * p1.y + h11 * h * m1.y
+        );
+    },
     calculateNaturalSpline: function () {
 		let i, j;
         let pt;
         let x, y;
 		let m0;
         let mN;
+
+        if (this.pointsCtr.length == 0) {
+            this.pointsSpline = [];
+            this.verticesSpline = new Float32Array(0);
+            return;
+        }
+
+        if (this.pointsCtr.length == 1) {
+            this.pointsSpline = [new Point(this.pointsCtr[0].x, this.pointsCtr[0].y)];
+            this.verticesSpline = new Float32Array([this.pointsCtr[0].x, this.pointsCtr[0].y]);
+            return;
+        }
 
         // расчет координат векторов первых или вторых производных
 
@@ -696,20 +843,21 @@ const Data = {
 		}
 
         // РАССЧИТАТЬ ЗНАЧЕНИЕ ПАРАМЕТРИЧЕСКИХ КООРДИНАТ КОНТРОЛЬНЫХ ТОЧЕК
-        switch (this.controlsParameters.paramCoords) {
-		case "uniform":
-			// this.pointsCtr[i].t = ;
-			break;
-		case "chordal":
-			// this.pointsCtr[i].t = ;
-			break;
-		case "centripetal":
-			// this.pointsCtr[i].t = ;
-			break;
-		}
+        this.calculateParamCoordinates();
+        if (!m0)
+            m0 = new Point(0.0, 0.0);
+        if (!mN)
+            mN = new Point(0.0, 0.0);
+        const derivatives = this.solveSplineDerivatives(m0, mN);
 
         const N = this.controlsParameters.countSplinePoints;
         this.pointsSpline = new Array(N);
+        const t0 = this.pointsCtr[0].t;
+        const tN = this.pointsCtr[this.pointsCtr.length - 1].t;
+        for (j = 0; j < N; j++) {
+            const t = N == 1 ? t0 : t0 + (tN - t0) * j / (N - 1);
+            this.pointsSpline[j] = this.evaluateSpline(derivatives, t);
+        }
 
         // РАСЧЕТ КООРДИНАТ ТОЧКИ СПЛАЙНА
         //pt = new Point(x, y);

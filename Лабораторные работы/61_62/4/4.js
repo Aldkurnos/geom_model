@@ -504,9 +504,16 @@ const Data = {
         // https://en.wikipedia.org/wiki/NACA_airfoil
         return 5*t*(0.2969*Math.sqrt(x) - 0.1260*x - 0.3516*(x**2) + 0.2843*(x**3) - 0.1015*(x**4));
     },
-    yt_x: function(x, t) {	
-        //ВЕРНУТЬ ПРОИЗВОДНУЮ dyt/dx
-    },
+    yt_x: function(x, t) {
+    const a = 0.2969;
+    const b = -0.1260;
+    const c = -0.3516;
+    const d = 0.2843;
+    const e = -0.1015;
+    
+    const derivative = 5 * t * (a * 0.5 * Math.pow(x, -0.5) + b + 2 * c * x + 3 * d * x * x + 4 * e * x * x * x);
+    return derivative;
+},
     c1: function (u, pt) {
         const t = 0.15;
         let x, y;
@@ -524,17 +531,28 @@ const Data = {
         pt.z = 0.5;
     },
     c1_u: function (u, pt) {
-        // //РАССЧИТАТЬ ПРОИЗВОДНУЮ dc1/du
-		// if ((u == 0) || (Math.abs(u-1) < Number.EPSILON)) {
-			// pt.x = 0;
-			// pt.y = 1;
-			// pt.z = 0;
-		// }
-		// else {
-			// pt.x = x_u;
-			// pt.y = y_u;
-			// pt.z = 0;
-		// }
+        const t = 0.15;
+        // Расчет производной dc1/du.
+		if ((u == 0) || (Math.abs(u-1) < Number.EPSILON)) {
+			pt.x = 0;
+			pt.y = 1;
+			pt.z = 0;
+		}
+		else {
+            let x_u;
+            let y_u;
+            if (u < 0.5) {
+                x_u = 2;
+                y_u = this.yt_x(2 * u, t);
+            }
+            else {
+                x_u = -2;
+                y_u = -this.yt_x(2 * (1 - u), t);
+            }
+			pt.x = x_u;
+			pt.y = y_u;
+			pt.z = 0;
+		}
     },
     c2: function (u, pt) {
         const t = 0.3;
@@ -553,17 +571,28 @@ const Data = {
         pt.z = -0.5;
     },
     c2_u: function (u, pt) {
-        // //РАССЧИТАТЬ ПРОИЗВОДНУЮ dc2/du
-		// if ((u == 0) || (Math.abs(u-1) < Number.EPSILON)) {
-			// pt.x = 0;
-			// pt.y = 1;
-			// pt.z = 0;
-		// }
-		// else {
-			// pt.x = x_u;
-			// pt.y = y_u;
-			// pt.z = 0;
-		// }
+        // Расчет производной dc2/du.
+        const t = 0.3;
+		if ((u == 0) || (Math.abs(u-1) < Number.EPSILON)) {
+			pt.x = 0;
+			pt.y = 1;
+			pt.z = 0;
+		}
+		else {
+            let x_u;
+            let y_u;
+            if (u < 0.5) {
+                x_u = 2;
+                y_u = this.yt_x(2 * u, t);
+            }
+            else {
+                x_u = -2;
+                y_u = -this.yt_x(2 * (1 - u), t);
+            }
+			pt.x = x_u;
+			pt.y = y_u;
+			pt.z = 0;
+		}
     },
     generateBoundaryCurves: function (n) {
 
@@ -1223,93 +1252,94 @@ const Data = {
         
         this.setVertexBuffersAndDraw();
     },
-    calculateRuledSurface: function(){
+    calculateRuledSurface: function() {
+    let i, j;
+    let u, v;
 
-        let i, j;
-        let u, v;
+    const N = this.controlsParameters.N;
+    const M = this.controlsParameters.M;
 
-        const N = this.controlsParameters.N;
-        const M = this.controlsParameters.M;
-
-        this.pointsSurface = new Array(N);
-        this.tangents1Surface = new Array(N);
-        this.tangents2Surface = new Array(N);
-        this.normalsSurface = new Array(N);
-        for (i = 0; i < N; i++) {
-            this.pointsSurface[i] = new Array(M);
-            this.tangents1Surface[i] = new Array(M);
-            this.tangents2Surface[i] = new Array(M);
-            this.normalsSurface[i] = new Array(M);
-            for (j = 0; j < M; j++) {
-                this.tangents1Surface[i][j] = new Array(3);
-                this.tangents2Surface[i][j] = new Array(3);
-                this.normalsSurface[i][j] = new Array(3);
-            }
+    this.pointsSurface = new Array(N);
+    this.tangents1Surface = new Array(N);
+    this.tangents2Surface = new Array(N);
+    this.normalsSurface = new Array(N);
+    for (i = 0; i < N; i++) {
+        this.pointsSurface[i] = new Array(M);
+        this.tangents1Surface[i] = new Array(M);
+        this.tangents2Surface[i] = new Array(M);
+        this.normalsSurface[i] = new Array(M);
+        for (j = 0; j < M; j++) {
+            this.tangents1Surface[i][j] = new Array(3);
+            this.tangents2Surface[i][j] = new Array(3);
+            this.normalsSurface[i][j] = new Array(3);
         }
+    }
 
-        const pt1 = new Point();
-        const pt2 = new Point();
-		
-		const pt1_u = new Point();
-        const pt2_u = new Point();
-		
-		u = 0;
+    const pt1 = new Point();
+    const pt2 = new Point();
 
-        //// ДОБАВИТЬ КОД РАСЧЕТА ТОЧЕК ЛИНЕЙЧАТОЙ ПОВЕРХНОСТИ
-        //for (i = 0; i < N; i++) {
-        //    for (j = 0; j < M; j++) {
-        //        this.c1(u, pt1);
-        //        this.c2(u, pt2);
-
-        //        const x = ;
-        //        const y = ;
-        //        const z = ;
-
-        //        pt = new Point(x, y, z);
-        //        this.pointsSurface[i][j] = pt;
-
-        //        //calculate tangent vectors
-        //        this.c1_u(u, pt1_u);
-        //        this.c2_u(u, pt2_u);
+    const pt1_u = new Point();
+    const pt2_u = new Point();
+    // Расчет точек линейчатой поверхности.
+    for (i = 0; i < N; i++) {
+        u = i / (N - 1);
         
-        //        const x_u = ;
-        //        const y_u = ;
-        //        const z_u = ;
+        this.c1(u, pt1);
+        this.c2(u, pt2);
+        
+        for (j = 0; j < M; j++) {
+            v = j / (M - 1);
+            
+            const x = (1 - v) * pt1.x + v * pt2.x;
+            const y = (1 - v) * pt1.y + v * pt2.y;
+            const z = (1 - v) * pt1.z + v * pt2.z;
+
+            const pt = new Point(x, y, z);
+            this.pointsSurface[i][j] = pt;
+
+            //    //calculate tangent vectors
+            this.c1_u(u, pt1_u);
+            this.c2_u(u, pt2_u);
+            
+            const x_u = (1 - v) * pt1_u.x + v * pt2_u.x;
+            const y_u = (1 - v) * pt1_u.y + v * pt2_u.y;
+            const z_u = (1 - v) * pt1_u.z + v * pt2_u.z;
+            
+            const x_v = pt2.x - pt1.x;
+            const y_v = pt2.y - pt1.y;
+            const z_v = pt2.z - pt1.z;
+            
+            const pt_u = vec3.fromValues(x_u, y_u, z_u);
+            const pt_v = vec3.fromValues(x_v, y_v, z_v);
+            
+               //CALCULATE NORMAL VECTOR
+               const normal = vec3.create();
                   
-        //        const x_v = ;
-        //        const y_v = ;
-        //        const z_v = ;
-                  
-        //        const pt_u = vec3.fromValues(x_u, y_u, z_u);
-        //        const pt_v = vec3.fromValues(x_v, y_v, z_v);
-                  
-        //        //CALCULATE NORMAL VECTOR
-        //        const normal = vec3.create();
-                  
-                // vec3.normalize(pt_u, pt_u);
-                // vec3.scale(pt_u, pt_u, this.controlsParameters.tangents1Length);
+                vec3.normalize(pt_u, pt_u);
+                vec3.scale(pt_u, pt_u, this.controlsParameters.tangents1Length);
 
-                // this.tangents1Surface[i][j][0] = pt_u[0];
-                // this.tangents1Surface[i][j][1] = pt_u[1];
-                // this.tangents1Surface[i][j][2] = pt_u[2];
+                this.tangents1Surface[i][j][0] = pt_u[0];
+                this.tangents1Surface[i][j][1] = pt_u[1];
+                this.tangents1Surface[i][j][2] = pt_u[2];
 
-                // vec3.normalize(pt_v, pt_v);
-                // vec3.scale(pt_v, pt_v, this.controlsParameters.tangents2Length);
+                vec3.normalize(pt_v, pt_v);
+                vec3.scale(pt_v, pt_v, this.controlsParameters.tangents2Length);
 
-                // this.tangents2Surface[i][j][0] = pt_v[0];
-                // this.tangents2Surface[i][j][1] = pt_v[1];
-                // this.tangents2Surface[i][j][2] = pt_v[2];
+                this.tangents2Surface[i][j][0] = pt_v[0];
+                this.tangents2Surface[i][j][1] = pt_v[1];
+                this.tangents2Surface[i][j][2] = pt_v[2];
+                vec3.cross(normal, pt_u, pt_v);
+                vec3.normalize(normal, normal);
+                vec3.scale(normal, normal, this.controlsParameters.normalsLength / 10);
 
-                // vec3.normalize(normal, normal);
-                // vec3.scale(normal, normal, this.controlsParameters.normalsLength);
+                this.normalsSurface[i][j][0] = normal[0];
+                this.normalsSurface[i][j][1] = normal[1];
+                this.normalsSurface[i][j][2] = normal[2];
 
-                // this.normalsSurface[i][j][0] = normal[0];
-                // this.normalsSurface[i][j][1] = normal[1];
-                // this.normalsSurface[i][j][2] = normal[2];
-
-        //    }
-        //}
-		this.create_coord_tip("tangents1", this.heighTip, N, M);
+           }
+        }
+    
+this.create_coord_tip("tangents1", this.heighTip, N, M);
 		this.create_coord_tip("tangents2", this.heighTip, N, M);
 		this.create_coord_tip("normals", this.heighTip, N, M);
         this.create_indexes_tip("tangents1", N, M);
